@@ -4,6 +4,9 @@ import java.io.*;
 
 public class PhoneStore {
 
+    // A made-up contact page. TextAnalyser finds the details in it.
+    static final String CONTACT_PAGE = "Write to sales@phonestore.example or call (555) 010-0199. "
+            + "Help is at https://phonestore.example/help.";
     // Our dummy database of phones
     static List<Phone> phones = new ArrayList<>();
     // To track search frequency by phone (brand + model)
@@ -175,45 +178,33 @@ public class PhoneStore {
         System.out.print("Enter phone name or feature to search: ");
         String query = scanner.nextLine().trim();
 
-        // If query is not in our dictionary, try to suggest a correction.
-        if (!dictionary.contains(query)) {
-            String suggestion = SpellChecker.getClosestWord(query, new ArrayList<>(dictionary));
-            if (suggestion != null) {
-                System.out.println("Did you mean: " + suggestion + "?");
+        // Fix spelling mistakes when the words as typed find nothing.
+        if (!isFeature(query) && findPhones(query).isEmpty()) {
+            String fixed = correct(query);
+            if (!fixed.equals(query)) {
+                System.out.println("Showing results for: " + fixed);
+                query = fixed;
             }
         }
+        final String feature = query;
 
         // If query matches a feature name, sort by that feature (highest to lowest)
         if (isFeature(query)) {
             List<Phone> sorted = new ArrayList<>(phones);
             Collections.sort(sorted, (p1, p2) -> {
-                double v1 = parseFeatureValue(p1.specs.getFeature(query));
-                double v2 = parseFeatureValue(p2.specs.getFeature(query));
+                double v1 = parseFeatureValue(p1.specs.getFeature(feature));
+                double v2 = parseFeatureValue(p2.specs.getFeature(feature));
                 return Double.compare(v2, v1);
             });
             System.out.println("Phones sorted by " + query + " (highest to lowest):");
             for (Phone p : sorted) {
-                System.out.println(p.brand + " " + p.model + " - " + p.specs.getFeature(query));
+                System.out.println(p.brand + " " + p.model + " - " + p.specs.getFeature(feature));
             }
         } else {
             // Otherwise, search by phone name (brand or model) using token-based matching
-            List<Phone> results = new ArrayList<>();
-            String[] tokens = query.toLowerCase().split("\\s+");
-            for (Phone p : phones) {
-                String combined = (p.brand + " " + p.model).toLowerCase();
-                boolean match = true;
-                for (String token : tokens) {
-                    if (!combined.contains(token)) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) {
-                    results.add(p);
-                    // update search frequency count
-                    String key = p.brand + " " + p.model;
-                    searchFrequency.put(key, searchFrequency.getOrDefault(key, 0) + 1);
-                }
+            List<Phone> results = findPhones(query);
+            for (Phone p : results) {
+                searchFrequency.merge(p.brand + " " + p.model, 1, Integer::sum);
             }
             if (results.isEmpty()) {
                 // If no match, try word completion suggestions
@@ -236,7 +227,7 @@ public class PhoneStore {
                     index++;
                 }
                 System.out.print("Select a phone by number: ");
-                int selection = Integer.parseInt(scanner.nextLine().trim());
+                int selection = readNumber(scanner);
                 if (selection < 1 || selection > results.size()) {
                     System.out.println("Invalid selection.");
                     return;
@@ -312,7 +303,7 @@ public class PhoneStore {
             index++;
         }
         System.out.print("Select a phone by number: ");
-        int selection = Integer.parseInt(scanner.nextLine().trim());
+        int selection = readNumber(scanner);
         if (selection < 1 || selection > results.size()) {
             System.out.println("Invalid selection.");
             return;
@@ -333,11 +324,10 @@ public class PhoneStore {
         System.out.print("\nWould you like to buy this phone? (Y/N): ");
         String buy = scanner.nextLine().trim();
         if (buy.equalsIgnoreCase("Y")) {
-            // Use TextAnalyser (dummy scraping) to display contact details
-            List<String> emails = TextAnalyser.getEmails("https://www.apple.com"); // dummy website
-            List<String> phonesScraped = TextAnalyser.getPhoneNumbers("https://www.apple.com");
-            List<String> urls = TextAnalyser.getURLs("https://www.apple.com");
-            System.out.println("\nContact details from website:");
+            List<String> emails = TextAnalyser.getEmails(CONTACT_PAGE);
+            List<String> phonesScraped = TextAnalyser.getPhoneNumbers(CONTACT_PAGE);
+            List<String> urls = TextAnalyser.getURLs(CONTACT_PAGE);
+            System.out.println("\nContact details for this made-up store:");
             System.out.println("Emails: " + emails);
             System.out.println("Phone Numbers: " + phonesScraped);
             System.out.println("URLs: " + urls);
@@ -361,11 +351,10 @@ public class PhoneStore {
         System.out.print("\nWould you like to buy this phone? (Y/N): ");
         String buy = scanner.nextLine().trim();
         if (buy.equalsIgnoreCase("Y")) {
-            // Use TextAnalyser (dummy scraping) to display contact details
-            List<String> emails = TextAnalyser.getEmails("https://www.apple.com");
-            List<String> phonesScraped = TextAnalyser.getPhoneNumbers("https://www.apple.com");
-            List<String> urls = TextAnalyser.getURLs("https://www.apple.com");
-            System.out.println("\nContact details from website:");
+            List<String> emails = TextAnalyser.getEmails(CONTACT_PAGE);
+            List<String> phonesScraped = TextAnalyser.getPhoneNumbers(CONTACT_PAGE);
+            List<String> urls = TextAnalyser.getURLs(CONTACT_PAGE);
+            System.out.println("\nContact details for this made-up store:");
             System.out.println("Emails: " + emails);
             System.out.println("Phone Numbers: " + phonesScraped);
             System.out.println("URLs: " + urls);
@@ -385,6 +374,39 @@ public class PhoneStore {
         }
     }
 
+    // Helper: Reads a whole number, or returns -1 when the text is not one.
+    static int readNumber(Scanner scanner) {
+        try {
+            return Integer.parseInt(scanner.nextLine().trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    // Helper: Phones whose brand and model contain every word of the query.
+    static List<Phone> findPhones(String query) {
+        List<Phone> results = new ArrayList<>();
+        String[] tokens = query.toLowerCase().split("\\s+");
+        for (Phone p : phones) {
+            String combined = (p.brand + " " + p.model).toLowerCase();
+            if (Arrays.stream(tokens).allMatch(combined::contains)) {
+                results.add(p);
+            }
+        }
+        return results;
+    }
+
+    // Helper: Fixes each word on its own, so "samsang galxy" becomes "Samsung Galaxy".
+    static String correct(String query) {
+        List<String> words = new ArrayList<>();
+        for (String word : query.trim().split("\\s+")) {
+            boolean isNumber = word.chars().anyMatch(Character::isDigit);
+            String suggestion = isNumber || word.length() < 4 ? null : SpellChecker.getClosestWord(word, new ArrayList<>(dictionary));
+            words.add(suggestion == null ? word : suggestion);
+        }
+        return String.join(" ", words);
+    }
+
     // Helper: Determines if a given query is a feature name.
     static boolean isFeature(String query) {
         String lower = query.toLowerCase().replaceAll("\\s", "");
@@ -393,17 +415,16 @@ public class PhoneStore {
                 lower.equals("bluetooth");
     }
 
+    private static final Pattern NUMBER = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*([A-Za-z]*)");
+
     // Helper: Parses a numeric value from a string (e.g. "1400 mAh" returns 1400)
     static double parseFeatureValue(String value) {
-        try {
-            Matcher m = Pattern.compile("(\\d+(\\.\\d+)?)").matcher(value);
-            if (m.find()) {
-                return Double.parseDouble(m.group(1));
-            }
-        } catch(Exception e) {
-            // ignore and return 0
+        Matcher m = NUMBER.matcher(value);
+        if (!m.find()) {
+            return 0;
         }
-        return 0;
+        double number = Double.parseDouble(m.group(1));
+        return "MB".equals(m.group(2)) ? number / 1024 : number; // 512 MB is less than 1 GB
     }
 
     // ----- Inner Classes -----
@@ -513,16 +534,18 @@ public class PhoneStore {
         }
     }
 
-    // TextAnalyser class (dummy methods that simulate scraping emails, phone numbers, and URLs)
+    // Finds contact details in any text with regular expressions.
     static class TextAnalyser {
-        public static List<String> getEmails(String url) {
-            return Arrays.asList("contact@apple.com", "support@apple.com");
-        }
-        public static List<String> getPhoneNumbers(String url) {
-            return Arrays.asList("+1-800-APPLE", "+1-888-APPLE");
-        }
-        public static List<String> getURLs(String url) {
-            return Arrays.asList("https://www.apple.com", "https://support.apple.com");
+        private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+");
+        private static final Pattern PHONE = Pattern.compile("(?<!\\d)(?:\\+?1[ .-]?)?\\(?\\d{3}\\)?[ .-]?\\d{3}[ .-]?\\d{4}(?!\\d)");
+        private static final Pattern URL = Pattern.compile("https?://[^\\s,<>\"]+[^\\s,<>\".)]");
+
+        public static List<String> getEmails(String text) { return find(EMAIL, text); }
+        public static List<String> getPhoneNumbers(String text) { return find(PHONE, text); }
+        public static List<String> getURLs(String text) { return find(URL, text); }
+
+        private static List<String> find(Pattern pattern, String text) {
+            return pattern.matcher(text).results().map(MatchResult::group).distinct().toList();
         }
     }
 }
