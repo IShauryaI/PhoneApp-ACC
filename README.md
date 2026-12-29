@@ -1,5 +1,8 @@
 # Phone Store Search
 
+[![Tests](https://github.com/IShauryaI/PhoneApp-ACC/actions/workflows/test.yml/badge.svg)](https://github.com/IShauryaI/PhoneApp-ACC/actions/workflows/test.yml)
+[![Java](https://img.shields.io/github/languages/top/IShauryaI/PhoneApp-ACC)](https://github.com/IShauryaI/PhoneApp-ACC)
+
 A phone store that runs in the terminal, written in Java. It shows how search features work, with no outside libraries.
 
 ## What it does
